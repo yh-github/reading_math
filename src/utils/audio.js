@@ -1,6 +1,59 @@
-// מנוע צלילים עדין ב-Web Audio API והקראה בעברית באמצעות Web Speech API
+// מנוע צלילים עדין ב-Web Audio API והקראה בעברית (קליפים מובנים + גיבוי Web Speech API)
 let sharedAudioCtx = null;
+let activeWordSource = null;
 let ttsWatchdogTimer = null;
+const decodedAudioCache = new Map();
+
+const WORD_AUDIO_SLUGS = {
+  תפוח: 'tapuach',
+  בננה: 'banana',
+  ענבים: 'anavim',
+  אבטיח: 'avatiach',
+  תות: 'tut',
+  תפוז: 'tapuz',
+  לימון: 'limon',
+  דובדבנים: 'duvdevanim',
+  אננס: 'ananas',
+  מנגו: 'mango',
+  אגס: 'agas',
+  אבוקדו: 'avocado',
+  כלב: 'kelev',
+  חתול: 'chatul',
+  עכבר: 'achbar',
+  ארנב: 'arnav',
+  שועל: 'shual',
+  דוב: 'dov',
+  פנדה: 'panda',
+  נמר: 'namer',
+  אריה: 'arye',
+  חזיר: 'chazir',
+  מכונית: 'mechonit',
+  מונית: 'monit',
+  אוטובוס: 'otobus',
+  ניידת: 'nayedet',
+  אמבולנס: 'ambulans',
+  כבאית: 'kabait',
+  טרקטור: 'traktor',
+  אופניים: 'ofanayim',
+  קטנוע: 'katnoa',
+  אופנוע: 'ofanoa',
+  מטוס: 'matos',
+  סירה: 'sira',
+  רכבת: 'rakevet',
+};
+
+function getAudioContext() {
+  if (typeof window === 'undefined') return null;
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  if (!AudioCtx) return null;
+  if (!sharedAudioCtx) {
+    sharedAudioCtx = new AudioCtx();
+  }
+  if (sharedAudioCtx.state === 'suspended') {
+    sharedAudioCtx.resume();
+  }
+  return sharedAudioCtx;
+}
 
 function isHebrewLang(lang) {
   if (!lang) return false;
@@ -14,27 +67,21 @@ function isHebrewLang(lang) {
 export function playSound(type, enabled) {
   if (!enabled || typeof window === 'undefined') return;
   try {
-    const AudioCtx = window.AudioContext || window.webkitAudioContext;
-    if (!AudioCtx) return;
-    if (!sharedAudioCtx) {
-      sharedAudioCtx = new AudioCtx();
-    }
-    if (sharedAudioCtx.state === 'suspended') {
-      sharedAudioCtx.resume();
-    }
+    const ctx = getAudioContext();
+    if (!ctx) return;
 
-    const now = sharedAudioCtx.currentTime;
+    const now = ctx.currentTime;
 
     const playTone = (freq, startOffset, duration, wave = 'sine', volume = 0.12) => {
-      const osc = sharedAudioCtx.createOscillator();
-      const gain = sharedAudioCtx.createGain();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
       osc.type = wave;
       osc.frequency.setValueAtTime(freq, now + startOffset);
       gain.gain.setValueAtTime(0.001, now + startOffset);
       gain.gain.exponentialRampToValueAtTime(volume, now + startOffset + 0.015);
       gain.gain.exponentialRampToValueAtTime(0.001, now + startOffset + duration);
       osc.connect(gain);
-      gain.connect(sharedAudioCtx.destination);
+      gain.connect(ctx.destination);
       osc.start(now + startOffset);
       osc.stop(now + startOffset + duration + 0.02);
     };
@@ -61,12 +108,7 @@ export function playSound(type, enabled) {
   }
 }
 
-/**
- * Pronounces a Hebrew word via the browser's SpeechSynthesis API,
- * reporting diagnostic status via optional onStatus({ ok, detail }).
- */
-export function speakHebrewWord(word, enabled, onStatus) {
-  if (!enabled) return;
+function speakWithSpeechSynthesis(word, onStatus) {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
     onStatus?.({ ok: false, detail: 'TTS unsupported: no window.speechSynthesis' });
     return;
@@ -143,4 +185,69 @@ export function speakHebrewWord(word, enabled, onStatus) {
       detail: `TTS exception: ${err?.message || String(err)}`,
     });
   }
+}
+
+function stopActiveWordClip() {
+  if (activeWordSource) {
+    try {
+      activeWordSource.stop();
+    } catch {
+      // כבר הסתיים
+    }
+    activeWordSource = null;
+  }
+}
+
+async function playBundledWordClip(slug, ctx) {
+  const url = `/audio/${slug}.mp3`;
+  let audioBuffer = decodedAudioCache.get(url);
+  if (!audioBuffer) {
+    const res = await fetch(url);
+    if (!res.ok) {
+      throw new Error(`HTTP ${res.status}`);
+    }
+    const arrayBuffer = await res.arrayBuffer();
+    audioBuffer = await ctx.decodeAudioData(arrayBuffer);
+    decodedAudioCache.set(url, audioBuffer);
+  }
+
+  if (ctx.state === 'suspended') {
+    await ctx.resume();
+  }
+
+  stopActiveWordClip();
+  const source = ctx.createBufferSource();
+  source.buffer = audioBuffer;
+  source.connect(ctx.destination);
+  source.onended = () => {
+    if (activeWordSource === source) {
+      activeWordSource = null;
+    }
+  };
+  activeWordSource = source;
+  source.start(0);
+}
+
+/**
+ * Pronounces a Hebrew word using bundled MP3 audio via Web Audio API,
+ * falling back to SpeechSynthesis if the audio clip fails to load/play.
+ */
+export function speakHebrewWord(word, enabled, onStatus) {
+  if (!enabled || typeof window === 'undefined') return;
+
+  const slug = WORD_AUDIO_SLUGS[word];
+  const ctx = getAudioContext();
+
+  if (slug && ctx) {
+    playBundledWordClip(slug, ctx)
+      .then(() => {
+        onStatus?.({ ok: true });
+      })
+      .catch(() => {
+        speakWithSpeechSynthesis(word, onStatus);
+      });
+    return;
+  }
+
+  speakWithSpeechSynthesis(word, onStatus);
 }

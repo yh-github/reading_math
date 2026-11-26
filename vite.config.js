@@ -81,8 +81,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Immutable hashed Vite assets can be served cache-first
-  if (url.pathname.startsWith('/assets/')) {
+  // Immutable hashed Vite assets and bundled word audio clips can be served cache-first
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/audio/')) {
     event.respondWith(
       caches.match(request).then(
         (cached) =>
