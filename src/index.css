@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+html,
+body {
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@keyframes starPop {
+  0% {
+    transform: translateY(10px) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  35% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(-70px) scale(1.25) rotate(180deg);
+    opacity: 0;
+  }
+}
+
+.animate-star-pop {
+  animation: starPop 1.1s ease-out forwards;
+}

@@ -1,0 +1,19 @@
+{
+  "name": "קוראים חשבון",
+  "short_name": "קוראים חשבון",
+  "description": "משחק חינוכי לילדים המשלב קריאה בעברית ותרגול חיבור וחיסור",
+  "lang": "he",
+  "dir": "rtl",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#e0f2fe",
+  "theme_color": "#e0f2fe",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

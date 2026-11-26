@@ -1,0 +1,53 @@
+// מילוני הנושאים למשחק (שם רגיל + שם מנוקד)
+export const THEMES = {
+  fruits: {
+    label: 'פירות 🍎',
+    items: [
+      { emoji: '🍎', name: 'תפוח', nikud: 'תַּפּוּחַ' },
+      { emoji: '🍌', name: 'בננה', nikud: 'בָּנָנָה' },
+      { emoji: '🍇', name: 'ענבים', nikud: 'עֲנָבִים' },
+      { emoji: '🍉', name: 'אבטיח', nikud: 'אֲבַטִּיחַ' },
+      { emoji: '🍓', name: 'תות', nikud: 'תּוּת' },
+      { emoji: '🍊', name: 'תפוז', nikud: 'תַּפּוּז' },
+      { emoji: '🍋', name: 'לימון', nikud: 'לִימוֹן' },
+      { emoji: '🍒', name: 'דובדבנים', nikud: 'דּוּבְדְּבָנִים' },
+      { emoji: '🍍', name: 'אננס', nikud: 'אֲנָנָס' },
+      { emoji: '🥭', name: 'מנגו', nikud: 'מַנְגּוֹ' },
+      { emoji: '🍐', name: 'אגס', nikud: 'אַגָּס' },
+      { emoji: '🥑', name: 'אבוקדו', nikud: 'אָבוֹקָדוֹ' },
+    ],
+  },
+  animals: {
+    label: 'חיות 🐶',
+    items: [
+      { emoji: '🐶', name: 'כלב', nikud: 'כֶּלֶב' },
+      { emoji: '🐱', name: 'חתול', nikud: 'חָתוּל' },
+      { emoji: '🐭', name: 'עכבר', nikud: 'עַכְבָּר' },
+      { emoji: '🐰', name: 'ארנב', nikud: 'אַרְנָב' },
+      { emoji: '🦊', name: 'שועל', nikud: 'שׁוּעָל' },
+      { emoji: '🐻', name: 'דוב', nikud: 'דֹּב' },
+      { emoji: '🐼', name: 'פנדה', nikud: 'פַּנְדָּה' },
+      { emoji: '🐯', name: 'נמר', nikud: 'נָמֵר' },
+      { emoji: '🦁', name: 'אריה', nikud: 'אַרְיֵה' },
+      { emoji: '🐷', name: 'חזיר', nikud: 'חֲזִיר' },
+    ],
+  },
+  vehicles: {
+    label: 'כלי רכב 🚗',
+    items: [
+      { emoji: '🚗', name: 'מכונית', nikud: 'מְכוֹנִית' },
+      { emoji: '🚕', name: 'מונית', nikud: 'מוֹנִית' },
+      { emoji: '🚌', name: 'אוטובוס', nikud: 'אוֹטוֹבּוּס' },
+      { emoji: '🚓', name: 'ניידת', nikud: 'נַיֶּדֶת' },
+      { emoji: '🚑', name: 'אמבולנס', nikud: 'אַמְבּוּלַנְס' },
+      { emoji: '🚒', name: 'כבאית', nikud: 'כַּבָּאִית' },
+      { emoji: '🚜', name: 'טרקטור', nikud: 'טְרַקְטוֹר' },
+      { emoji: '🚲', name: 'אופניים', nikud: 'אוֹפַנַּיִם' },
+      { emoji: '🛵', name: 'קטנוע', nikud: 'קַטְנוֹעַ' },
+      { emoji: '🏍️', name: 'אופנוע', nikud: 'אוֹפַנּוֹעַ' },
+      { emoji: '✈️', name: 'מטוס', nikud: 'מָטוֹס' },
+      { emoji: '⛵', name: 'סירה', nikud: 'סִירָה' },
+      { emoji: '🚂', name: 'רכבת', nikud: 'רַכֶּבֶת' },
+    ],
+  },
+};
