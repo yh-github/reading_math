@@ -4,7 +4,9 @@ import {
   STORAGE_KEYS,
   readStoredInt,
   readStoredBool,
+  readStoredJson,
   writeStored,
+  writeStoredJson,
 } from './utils/storage.js';
 import { playSound, speakHebrewWord } from './utils/audio.js';
 import {
@@ -16,11 +18,97 @@ import Keypad from './components/Keypad.jsx';
 
 const CELEBRATION_STARS = ['⭐', '🌟', '✨', '🎉', '⭐', '🌟'];
 
+function isValidSavedProblem(savedProblem) {
+  return (
+    savedProblem &&
+    typeof savedProblem === 'object' &&
+    Array.isArray(savedProblem.equation) &&
+    savedProblem.equation.length >= 3 &&
+    Array.isArray(savedProblem.dictionary) &&
+    typeof savedProblem.result === 'number' &&
+    Number.isFinite(savedProblem.result)
+  );
+}
+
+function loadInitialSession() {
+  const saved = readStoredJson(STORAGE_KEYS.session, null);
+  const theme = saved?.theme && THEMES[saved.theme] ? saved.theme : 'fruits';
+  const fallbackLevel = readStoredInt(STORAGE_KEYS.level, 1, 1);
+  const baseLevel =
+    Number.isInteger(saved?.level) && saved.level >= 1 ? saved.level : fallbackLevel;
+  const score = Number.isInteger(saved?.score) && saved.score >= 0 ? saved.score : 0;
+  const streak = Number.isInteger(saved?.streak) && saved.streak >= 0 ? saved.streak : 0;
+
+  // אם המשתמש יצא באמצע חגיגת הצלחה, ממשיכים אוטומטית לשלב הבא
+  if (saved?.status === 'correct') {
+    const nextLevel = baseLevel + 1;
+    return {
+      theme,
+      level: nextLevel,
+      score,
+      streak,
+      problem: createProblem(nextLevel, theme),
+      userInput: '',
+      status: 'playing',
+      message: '',
+      wrongAttempts: 0,
+      groupedOpIdx: null,
+    };
+  }
+
+  if (isValidSavedProblem(saved?.problem)) {
+    const restoredStatus =
+      saved.status === 'revealed' || saved.status === 'wrong' ? saved.status : 'playing';
+    const restoredOpIdx =
+      restoredStatus !== 'revealed' &&
+      Number.isInteger(saved.groupedOpIdx) &&
+      canGroupAt(saved.problem.equation, saved.groupedOpIdx)
+        ? saved.groupedOpIdx
+        : null;
+    const restoredMessage =
+      restoredStatus === 'revealed'
+        ? `התשובה: ${saved.problem.result}`
+        : restoredStatus === 'wrong'
+        ? 'נסה שוב 🤔'
+        : '';
+
+    return {
+      theme,
+      level: baseLevel,
+      score,
+      streak,
+      problem: saved.problem,
+      userInput: typeof saved.userInput === 'string' ? saved.userInput : '',
+      status: restoredStatus,
+      message: restoredMessage,
+      wrongAttempts:
+        Number.isInteger(saved.wrongAttempts) && saved.wrongAttempts >= 0
+          ? saved.wrongAttempts
+          : 0,
+      groupedOpIdx: restoredOpIdx,
+    };
+  }
+
+  return {
+    theme,
+    level: baseLevel,
+    score,
+    streak,
+    problem: createProblem(baseLevel, theme),
+    userInput: '',
+    status: 'playing',
+    message: '',
+    wrongAttempts: 0,
+    groupedOpIdx: null,
+  };
+}
+
 export default function App() {
-  const [theme, setTheme] = useState('fruits');
-  const [level, setLevel] = useState(() => readStoredInt(STORAGE_KEYS.level, 1, 1));
-  const [score, setScore] = useState(0);
-  const [streak, setStreak] = useState(0);
+  const [initialSession] = useState(loadInitialSession);
+  const [theme, setTheme] = useState(initialSession.theme);
+  const [level, setLevel] = useState(initialSession.level);
+  const [score, setScore] = useState(initialSession.score);
+  const [streak, setStreak] = useState(initialSession.streak);
   const [bestScore, setBestScore] = useState(() =>
     readStoredInt(STORAGE_KEYS.bestScore, 0, 0)
   );
@@ -31,19 +119,32 @@ export default function App() {
     readStoredBool(STORAGE_KEYS.sound, true)
   );
 
-  const [problem, setProblem] = useState(() =>
-    createProblem(readStoredInt(STORAGE_KEYS.level, 1, 1), 'fruits')
-  );
-  const [userInput, setUserInput] = useState('');
-  const [status, setStatus] = useState('playing'); // 'playing' | 'wrong' | 'correct' | 'revealed'
-  const [message, setMessage] = useState('');
-  const [wrongAttempts, setWrongAttempts] = useState(0);
-  const [groupedOpIdx, setGroupedOpIdx] = useState(null);
+  const [problem, setProblem] = useState(initialSession.problem);
+  const [userInput, setUserInput] = useState(initialSession.userInput);
+  const [status, setStatus] = useState(initialSession.status); // 'playing' | 'wrong' | 'correct' | 'revealed'
+  const [message, setMessage] = useState(initialSession.message);
+  const [wrongAttempts, setWrongAttempts] = useState(initialSession.wrongAttempts);
+  const [groupedOpIdx, setGroupedOpIdx] = useState(initialSession.groupedOpIdx);
   const [speakingIdx, setSpeakingIdx] = useState(null);
   const [showConfetti, setShowConfetti] = useState(false);
+  const [showResetConfirm, setShowResetConfirm] = useState(false);
 
+  const containerRef = useRef(null);
   const timerRef = useRef(null);
   const speakTimerRef = useRef(null);
+
+  // מניעת גלילה ותזוזה אנכית של המסך כשהמשחק נכנס כולו במסך
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const onTouchMove = (e) => {
+      if (el.scrollHeight <= el.clientHeight) {
+        e.preventDefault();
+      }
+    };
+    el.addEventListener('touchmove', onTouchMove, { passive: false });
+    return () => el.removeEventListener('touchmove', onTouchMove);
+  }, []);
 
   // ניקוי טיימרים בעת פירוק הקומפוננטה
   useEffect(() => {
@@ -53,10 +154,31 @@ export default function App() {
     };
   }, []);
 
-  // שמירת הגדרות ורמה ב-localStorage
+  // שמירה אוטומטית מלאה של ההתקדמות והמשחק הפעיל
   useEffect(() => {
     writeStored(STORAGE_KEYS.level, level);
-  }, [level]);
+    writeStoredJson(STORAGE_KEYS.session, {
+      theme,
+      level,
+      score,
+      streak,
+      problem,
+      userInput,
+      status,
+      wrongAttempts,
+      groupedOpIdx,
+    });
+  }, [
+    theme,
+    level,
+    score,
+    streak,
+    problem,
+    userInput,
+    status,
+    wrongAttempts,
+    groupedOpIdx,
+  ]);
 
   useEffect(() => {
     writeStored(STORAGE_KEYS.nikud, showNikud);
@@ -102,6 +224,20 @@ export default function App() {
     playSound('tap', soundEnabled);
     setLevel(nextLevel);
     loadNextProblem(nextLevel, theme);
+  };
+
+  // איפוס משחק חדש (באישור בלבד)
+  const handleResetGame = (resetBest) => {
+    playSound('tap', soundEnabled);
+    setLevel(1);
+    setScore(0);
+    setStreak(0);
+    if (resetBest) {
+      setBestScore(0);
+      writeStored(STORAGE_KEYS.bestScore, 0);
+    }
+    setShowResetConfirm(false);
+    loadNextProblem(1, theme);
   };
 
   // לחיצה על אימוג'י בתרגיל להקראת שמו
@@ -299,10 +435,50 @@ export default function App() {
 
   return (
     <div
+      ref={containerRef}
       dir="rtl"
-      className="min-h-dvh w-full bg-gradient-to-b from-sky-100 to-indigo-50 flex flex-col items-center justify-center p-2 sm:p-4 font-sans select-none"
+      className="h-full w-full bg-gradient-to-b from-sky-100 to-indigo-50 flex flex-col items-center p-2 sm:p-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] font-sans select-none overflow-y-auto overscroll-none"
     >
-      <div className="relative w-full max-w-md bg-white rounded-3xl shadow-2xl border-4 border-amber-300 p-3 sm:p-5 flex flex-col gap-2.5 sm:gap-3 overflow-hidden">
+      <div className="relative my-auto w-full max-w-md bg-white rounded-3xl shadow-2xl border-4 border-amber-300 p-3 sm:p-5 flex flex-col gap-2 sm:gap-2.5 overflow-hidden">
+        {/* חלונית אישור לאיפוס משחק */}
+        {showResetConfirm && (
+          <div className="absolute inset-0 z-30 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
+            <div className="w-full max-w-xs bg-white rounded-2xl border-4 border-amber-300 shadow-2xl p-4 flex flex-col gap-3 text-center">
+              <h2 className="text-lg font-black text-amber-800">התחלת משחק חדש?</h2>
+              <p className="text-xs sm:text-sm font-bold text-gray-600 leading-relaxed">
+                ⭐ הניקוד הנוכחי: <span className="text-emerald-600">{score}</span>
+                {' · '}
+                🏆 השיא: <span className="text-amber-600">{bestScore}</span>
+              </p>
+              <button
+                type="button"
+                onClick={() => handleResetGame(false)}
+                className="w-full py-2.5 px-3 bg-blue-500 hover:bg-blue-600 active:scale-95 text-white font-black text-sm rounded-xl border-b-4 border-blue-700 transition touch-manipulation"
+              >
+                משחק חדש (אפס ⭐ וחזור לרמה 1)
+              </button>
+              {bestScore > 0 && (
+                <button
+                  type="button"
+                  onClick={() => handleResetGame(true)}
+                  className="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 border-2 border-rose-200 font-bold text-xs rounded-xl transition touch-manipulation"
+                >
+                  אפס גם את השיא 🏆
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  playSound('tap', soundEnabled);
+                  setShowResetConfirm(false);
+                }}
+                className="w-full py-2 px-3 bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 font-bold text-sm rounded-xl transition touch-manipulation"
+              >
+                ביטול
+              </button>
+            </div>
+          </div>
+        )}
         {/* שכבת כוכבי חגיגה בהצלחה */}
         {showConfetti && (
           <div className="pointer-events-none absolute inset-0 z-20 flex justify-around items-center overflow-hidden">
@@ -365,6 +541,19 @@ export default function App() {
             >
               {soundEnabled ? '🔊' : '🔇'}
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                playSound('tap', soundEnabled);
+                setShowResetConfirm(true);
+              }}
+              aria-label="משחק חדש"
+              title="משחק חדש"
+              className="w-9 h-9 rounded-xl text-lg font-black text-gray-600 bg-gray-50 hover:bg-gray-100 border-2 border-gray-200 flex items-center justify-center transition active:scale-95 touch-manipulation"
+            >
+              ↺
+            </button>
           </div>
         </div>
 
@@ -404,7 +593,7 @@ export default function App() {
         {/* אזור התרגיל (משמאל לימין) */}
         <div
           dir="ltr"
-          className="min-h-[5.5rem] sm:min-h-[6.5rem] bg-gradient-to-b from-white to-sky-50/60 rounded-2xl border-2 border-sky-100 px-2 py-3 flex flex-wrap items-center justify-center gap-1 sm:gap-2"
+          className="min-h-[4.75rem] sm:min-h-[6rem] bg-gradient-to-b from-white to-sky-50/60 rounded-2xl border-2 border-sky-100 px-2 py-2.5 flex flex-wrap items-center justify-center gap-1 sm:gap-2"
         >
           {problem.equation.map((item, idx) => {
             const isInGroup =
@@ -557,61 +746,63 @@ export default function App() {
           </div>
         </div>
 
-        {/* שורת משוב, תצוגת תשובת סוגריים, כפתור תשובה וכפתור בדיקה */}
-        <div className="min-h-[3.25rem] flex items-center justify-between gap-2">
-          <div className="flex-1 flex flex-wrap items-center gap-2 min-w-0">
-            {/* כשפותרים סוגריים, מוצגת כאן תיבת הקלט הסגולה */}
-            {groupedOpIdx !== null && (
-              <div
-                dir="ltr"
-                className="flex items-center gap-1.5 bg-purple-50 border-2 border-purple-300 rounded-xl px-2.5 py-1"
-              >
-                <span className="text-purple-600 font-black text-base">( ) =</span>
-                <span className="min-w-[1.8rem] text-center text-xl font-black text-purple-900">
-                  {userInput || '?'}
-                </span>
-              </div>
-            )}
-
-            {message && (
-              <span
-                className={`text-sm sm:text-base font-black ${
-                  status === 'correct'
-                    ? 'text-emerald-600'
-                    : status === 'revealed'
-                    ? 'text-amber-700'
-                    : message === 'יופי! 👍'
-                    ? 'text-purple-600'
-                    : 'text-rose-500'
-                }`}
-              >
-                {message}
+        {/* שורת משוב, תצוגת תשובת סוגריים וכפתור ויתור */}
+        <div className="min-h-[2rem] flex flex-wrap items-center justify-center gap-2">
+          {/* כשפותרים סוגריים, מוצגת כאן תיבת הקלט הסגולה */}
+          {groupedOpIdx !== null && (
+            <div
+              dir="ltr"
+              className="flex items-center gap-1.5 bg-purple-50 border-2 border-purple-300 rounded-xl px-2.5 py-0.5"
+            >
+              <span className="text-purple-600 font-black text-base">( ) =</span>
+              <span className="min-w-[1.8rem] text-center text-xl font-black text-purple-900">
+                {userInput || '?'}
               </span>
-            )}
+            </div>
+          )}
 
-            {/* כפתור ויתור מופיע אחרי טעות ראשונה, לפי החלטת הילד */}
-            {wrongAttempts > 0 && status !== 'correct' && status !== 'revealed' && (
-              <button
-                type="button"
-                onClick={handleReveal}
-                className="bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-800 border-2 border-amber-300 font-bold text-xs sm:text-sm px-3 py-1.5 rounded-full transition touch-manipulation"
-              >
-                💡 תשובה
-              </button>
-            )}
-          </div>
+          {message && (
+            <span
+              className={`text-sm sm:text-base font-black ${
+                status === 'correct'
+                  ? 'text-emerald-600'
+                  : status === 'revealed'
+                  ? 'text-amber-700'
+                  : message === 'יופי! 👍'
+                  ? 'text-purple-600'
+                  : 'text-rose-500'
+              }`}
+            >
+              {message}
+            </span>
+          )}
 
-          {status !== 'revealed' && (
+          {/* כפתור ויתור מופיע אחרי טעות ראשונה, לפי החלטת הילד */}
+          {wrongAttempts > 0 && status !== 'correct' && status !== 'revealed' && (
+            <button
+              type="button"
+              onClick={handleReveal}
+              className="bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-800 border-2 border-amber-300 font-bold text-xs sm:text-sm px-3 py-1 rounded-full transition touch-manipulation"
+            >
+              💡 תשובה
+            </button>
+          )}
+        </div>
+
+        {/* כפתור בדיקה רחב וממורכז (סימן ה-✓ בצד ימין) */}
+        {status !== 'revealed' && (
+          <div className="flex justify-center">
             <button
               type="button"
               disabled={!canSubmit}
               onClick={handleSubmit}
-              className="shrink-0 h-11 sm:h-12 px-6 sm:px-8 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 active:scale-95 text-white font-black text-lg sm:text-xl rounded-2xl border-b-4 border-emerald-700 shadow-md transition touch-manipulation disabled:opacity-40"
+              className="w-3/4 max-w-[17rem] h-11 sm:h-12 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 active:scale-95 text-white font-black text-lg sm:text-xl rounded-2xl border-b-4 border-emerald-700 shadow-md transition touch-manipulation disabled:opacity-40 flex items-center justify-center gap-2"
             >
-              בדוק ✓
+              <span aria-hidden="true">✓</span>
+              <span>בדוק</span>
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* מקלדת מספרים מובנית (או כפתור המשך לאחר גילוי תשובה) */}
         <Keypad

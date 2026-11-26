@@ -1,5 +1,5 @@
 const DIGIT_BUTTON_CLASS =
-  'h-12 sm:h-14 bg-sky-50 hover:bg-sky-100 active:bg-sky-200 active:scale-95 text-blue-900 font-black text-2xl rounded-2xl border-b-4 border-sky-200 shadow-sm transition touch-manipulation disabled:opacity-50';
+  'h-11 sm:h-14 bg-sky-50 hover:bg-sky-100 active:bg-sky-200 active:scale-95 text-blue-900 font-black text-2xl rounded-2xl border-b-4 border-sky-200 shadow-sm transition touch-manipulation disabled:opacity-50';
 
 /**
  * Custom built-in numeric keypad to prevent native mobile keyboards from popping up,
@@ -47,7 +47,7 @@ export default function Keypad({
         disabled={isCorrect}
         onClick={onToggleMinus}
         aria-label="סימן מינוס"
-        className={`h-12 sm:h-14 font-black text-2xl rounded-2xl border-b-4 shadow-sm transition active:scale-95 touch-manipulation disabled:opacity-40 ${
+        className={`h-11 sm:h-14 font-black text-2xl rounded-2xl border-b-4 shadow-sm transition active:scale-95 touch-manipulation disabled:opacity-40 ${
           userInput.startsWith('-')
             ? 'bg-purple-500 border-purple-700 text-white'
             : 'bg-purple-50 hover:bg-purple-100 active:bg-purple-200 border-purple-200 text-purple-800'
@@ -70,7 +70,7 @@ export default function Keypad({
         disabled={isCorrect || !userInput}
         onClick={onBackspace}
         aria-label="מחק ספרה"
-        className="h-12 sm:h-14 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 active:scale-95 text-rose-600 font-black text-xl rounded-2xl border-b-4 border-rose-200 shadow-sm transition touch-manipulation disabled:opacity-40"
+        className="h-11 sm:h-14 bg-rose-50 hover:bg-rose-100 active:bg-rose-200 active:scale-95 text-rose-600 font-black text-xl rounded-2xl border-b-4 border-rose-200 shadow-sm transition touch-manipulation disabled:opacity-40"
       >
         ⌫
       </button>

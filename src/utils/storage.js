@@ -3,6 +3,7 @@ export const STORAGE_KEYS = {
   bestScore: 'mathReadGame_bestScore_v1',
   nikud: 'mathReadGame_nikud_v1',
   sound: 'mathReadGame_sound_v1',
+  session: 'mathReadGame_session_v1',
 };
 
 /**
@@ -35,12 +36,38 @@ export function readStoredBool(key, fallback) {
 }
 
 /**
+ * Safely reads and parses a JSON value from localStorage.
+ */
+export function readStoredJson(key, fallback = null) {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    if (raw === null) return fallback;
+    return JSON.parse(raw);
+  } catch {
+    return fallback;
+  }
+}
+
+/**
  * Safely persists a primitive value to localStorage (ignores private-mode/iframe quota errors).
  */
 export function writeStored(key, value) {
   if (typeof window === 'undefined') return;
   try {
     window.localStorage.setItem(key, String(value));
+  } catch {
+    // התעלמות משגיאות אחסון במצב פרטי/iFrame
+  }
+}
+
+/**
+ * Safely serializes and persists a JSON object to localStorage.
+ */
+export function writeStoredJson(key, value) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(key, JSON.stringify(value));
   } catch {
     // התעלמות משגיאות אחסון במצב פרטי/iFrame
   }
