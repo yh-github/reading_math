@@ -1,5 +1,12 @@
 // מנוע צלילים עדין ב-Web Audio API והקראה בעברית באמצעות Web Speech API
 let sharedAudioCtx = null;
+let ttsWatchdogTimer = null;
+
+function isHebrewLang(lang) {
+  if (!lang) return false;
+  const lower = lang.toLowerCase();
+  return lower.startsWith('he') || lower.startsWith('iw');
+}
 
 /**
  * Plays synthesized UI and feedback sound effects without external audio assets.
@@ -55,28 +62,85 @@ export function playSound(type, enabled) {
 }
 
 /**
- * Pronounces a Hebrew word via the browser's SpeechSynthesis API.
+ * Pronounces a Hebrew word via the browser's SpeechSynthesis API,
+ * reporting diagnostic status via optional onStatus({ ok, detail }).
  */
-export function speakHebrewWord(word, enabled) {
-  if (!enabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+export function speakHebrewWord(word, enabled, onStatus) {
+  if (!enabled) return;
+  if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    onStatus?.({ ok: false, detail: 'TTS unsupported: no window.speechSynthesis' });
     return;
   }
+
   try {
-    window.speechSynthesis.cancel();
+    const ss = window.speechSynthesis;
+    if (ttsWatchdogTimer) {
+      clearTimeout(ttsWatchdogTimer);
+      ttsWatchdogTimer = null;
+    }
+
+    const voices = ss.getVoices();
+    const hebrewVoices = voices.filter((v) => isHebrewLang(v.lang));
+    const voiceSummary = hebrewVoices.length
+      ? hebrewVoices.map((v) => `${v.name}(${v.lang})`).join(', ')
+      : `none (total=${voices.length})`;
+
     const utterance = new SpeechSynthesisUtterance(word);
-    utterance.lang = 'he-IL';
+    if (hebrewVoices.length > 0) {
+      utterance.voice = hebrewVoices[0];
+      utterance.lang = hebrewVoices[0].lang;
+    } else {
+      utterance.lang = 'he-IL';
+    }
     utterance.rate = 0.92;
     utterance.pitch = 1.05;
 
-    const voices = window.speechSynthesis.getVoices();
-    const hebrewVoice = voices.find(
-      (v) => v.lang && v.lang.toLowerCase().startsWith('he')
-    );
-    if (hebrewVoice) {
-      utterance.voice = hebrewVoice;
+    let settled = false;
+
+    utterance.onstart = () => {
+      settled = true;
+      if (ttsWatchdogTimer) {
+        clearTimeout(ttsWatchdogTimer);
+        ttsWatchdogTimer = null;
+      }
+      onStatus?.({ ok: true });
+    };
+
+    utterance.onerror = (event) => {
+      if (event?.error === 'canceled' || event?.error === 'interrupted') return;
+      settled = true;
+      if (ttsWatchdogTimer) {
+        clearTimeout(ttsWatchdogTimer);
+        ttsWatchdogTimer = null;
+      }
+      onStatus?.({
+        ok: false,
+        detail: `TTS error=${event?.error || 'unknown'} | he/iw=${voiceSummary}`,
+      });
+    };
+
+    if (ss.paused) {
+      ss.resume();
     }
-    window.speechSynthesis.speak(utterance);
-  } catch {
-    // התעלמות משגיאות הקראה
+    if (ss.speaking || ss.pending) {
+      ss.cancel();
+    }
+
+    ss.speak(utterance);
+
+    ttsWatchdogTimer = setTimeout(() => {
+      ttsWatchdogTimer = null;
+      if (!settled) {
+        onStatus?.({
+          ok: false,
+          detail: `TTS no-start | speaking=${ss.speaking} pending=${ss.pending} paused=${ss.paused} | he/iw=${voiceSummary}`,
+        });
+      }
+    }, 1200);
+  } catch (err) {
+    onStatus?.({
+      ok: false,
+      detail: `TTS exception: ${err?.message || String(err)}`,
+    });
   }
 }

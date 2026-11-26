@@ -128,6 +128,7 @@ export default function App() {
   const [speakingIdx, setSpeakingIdx] = useState(null);
   const [showConfetti, setShowConfetti] = useState(false);
   const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [ttsError, setTtsError] = useState(null);
 
   const containerRef = useRef(null);
   const timerRef = useRef(null);
@@ -242,7 +243,13 @@ export default function App() {
 
   // לחיצה על אימוג'י בתרגיל להקראת שמו
   const handleSpeakItem = (item, idx) => {
-    speakHebrewWord(item.name, soundEnabled);
+    speakHebrewWord(item.name, soundEnabled, (res) => {
+      if (res?.ok) {
+        setTtsError(null);
+      } else if (res?.detail) {
+        setTtsError(res.detail);
+      }
+    });
     setSpeakingIdx(idx);
     if (speakTimerRef.current) clearTimeout(speakTimerRef.current);
     speakTimerRef.current = setTimeout(() => setSpeakingIdx(null), 500);
@@ -813,6 +820,23 @@ export default function App() {
           onBackspace={handleBackspace}
           onContinueAfterReveal={handleContinueAfterReveal}
         />
+
+        {ttsError && (
+          <div
+            dir="ltr"
+            className="flex items-center justify-between gap-2 bg-rose-50 border border-rose-200 text-rose-700 text-[11px] font-mono px-2.5 py-1.5 rounded-xl select-text"
+          >
+            <span className="break-all">{ttsError}</span>
+            <button
+              type="button"
+              onClick={() => setTtsError(null)}
+              aria-label="סגור הודעת שגיאה"
+              className="shrink-0 font-bold px-1.5 py-0.5 rounded hover:bg-rose-100"
+            >
+              ✕
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );
