@@ -4,6 +4,7 @@ import {
   STORAGE_KEYS,
   readStoredInt,
   readStoredBool,
+  readStoredString,
   readStoredJson,
   writeStored,
   writeStoredJson,
@@ -15,6 +16,7 @@ import {
   evaluatePairAt,
 } from './utils/problemGenerator.js';
 import Keypad from './components/Keypad.jsx';
+import SettingsModal from './components/SettingsModal.jsx';
 
 const CELEBRATION_STARS = ['⭐', '🌟', '✨', '🎉', '⭐', '🌟'];
 
@@ -32,7 +34,13 @@ function isValidSavedProblem(savedProblem) {
 
 function loadInitialSession() {
   const saved = readStoredJson(STORAGE_KEYS.session, null);
-  const theme = saved?.theme && THEMES[saved.theme] ? saved.theme : 'fruits';
+  const storedTheme = readStoredString(STORAGE_KEYS.theme, '');
+  const theme =
+    storedTheme && THEMES[storedTheme]
+      ? storedTheme
+      : saved?.theme && THEMES[saved.theme]
+      ? saved.theme
+      : 'fruits';
   const fallbackLevel = readStoredInt(STORAGE_KEYS.level, 1, 1);
   const baseLevel =
     Number.isInteger(saved?.level) && saved.level >= 1 ? saved.level : fallbackLevel;
@@ -127,7 +135,7 @@ export default function App() {
   const [groupedOpIdx, setGroupedOpIdx] = useState(initialSession.groupedOpIdx);
   const [speakingIdx, setSpeakingIdx] = useState(null);
   const [showConfetti, setShowConfetti] = useState(false);
-  const [showResetConfirm, setShowResetConfirm] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [ttsError, setTtsError] = useState(null);
 
   const containerRef = useRef(null);
@@ -189,6 +197,10 @@ export default function App() {
     writeStored(STORAGE_KEYS.sound, soundEnabled);
   }, [soundEnabled]);
 
+  useEffect(() => {
+    writeStored(STORAGE_KEYS.theme, theme);
+  }, [theme]);
+
   const clearWrongState = useCallback(() => {
     if (status === 'wrong') {
       setStatus('playing');
@@ -211,9 +223,10 @@ export default function App() {
     setShowConfetti(false);
   }, []);
 
-  // החלפת נושא קוסמטית בלבד (לא מאפסת רמה או ניקוד)
-  const handleThemeChange = (e) => {
-    const nextTheme = e.target.value;
+  // החלפת נושא מתוך ההגדרות (ברירת מחדל: פירות; לא מאפסת רמה או ניקוד)
+  const handleThemeChange = (nextTheme) => {
+    if (nextTheme === theme || !THEMES[nextTheme]) return;
+    playSound('tap', soundEnabled);
     setTheme(nextTheme);
     loadNextProblem(level, nextTheme);
   };
@@ -227,7 +240,7 @@ export default function App() {
     loadNextProblem(nextLevel, theme);
   };
 
-  // איפוס משחק חדש (באישור בלבד)
+  // איפוס משחק חדש (באישור מתוך ההגדרות)
   const handleResetGame = (resetBest) => {
     playSound('tap', soundEnabled);
     setLevel(1);
@@ -237,7 +250,7 @@ export default function App() {
       setBestScore(0);
       writeStored(STORAGE_KEYS.bestScore, 0);
     }
-    setShowResetConfirm(false);
+    setShowSettings(false);
     loadNextProblem(1, theme);
   };
 
@@ -403,6 +416,13 @@ export default function App() {
   // תמיכה מלאה גם במקלדת פיזית במחשב
   useEffect(() => {
     const onKeyDown = (e) => {
+      if (showSettings) {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          setShowSettings(false);
+        }
+        return;
+      }
       if (e.target && e.target.tagName === 'SELECT') return;
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
@@ -425,6 +445,7 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    showSettings,
     handleDigit,
     handleToggleMinus,
     handleBackspace,
@@ -434,6 +455,7 @@ export default function App() {
   ]);
 
   const showValuesInEquation = status === 'correct' || status === 'revealed';
+  const isLongEq = problem.equation.length >= 7;
   const canSubmit =
     status !== 'correct' &&
     status !== 'revealed' &&
@@ -444,48 +466,9 @@ export default function App() {
     <div
       ref={containerRef}
       dir="rtl"
-      className="h-full w-full bg-gradient-to-b from-sky-100 to-indigo-50 flex flex-col items-center p-2 sm:p-4 pt-[max(0.5rem,env(safe-area-inset-top))] pb-[max(0.5rem,env(safe-area-inset-bottom))] font-sans select-none overflow-y-auto overscroll-none"
+      className="h-full w-full bg-gradient-to-b from-sky-100 to-indigo-50 flex flex-col items-center p-1.5 sm:p-4 pt-[max(0.375rem,env(safe-area-inset-top))] pb-[max(0.375rem,env(safe-area-inset-bottom))] font-sans select-none overflow-y-auto overscroll-none"
     >
-      <div className="relative my-auto w-full max-w-md bg-white rounded-3xl shadow-2xl border-4 border-amber-300 p-3 sm:p-5 flex flex-col gap-2 sm:gap-2.5 overflow-hidden">
-        {/* חלונית אישור לאיפוס משחק */}
-        {showResetConfirm && (
-          <div className="absolute inset-0 z-30 bg-slate-900/45 backdrop-blur-[2px] flex items-center justify-center p-4">
-            <div className="w-full max-w-xs bg-white rounded-2xl border-4 border-amber-300 shadow-2xl p-4 flex flex-col gap-3 text-center">
-              <h2 className="text-lg font-black text-amber-800">התחלת משחק חדש?</h2>
-              <p className="text-xs sm:text-sm font-bold text-gray-600 leading-relaxed">
-                ⭐ הניקוד הנוכחי: <span className="text-emerald-600">{score}</span>
-                {' · '}
-                🏆 השיא: <span className="text-amber-600">{bestScore}</span>
-              </p>
-              <button
-                type="button"
-                onClick={() => handleResetGame(false)}
-                className="w-full py-2.5 px-3 bg-blue-500 hover:bg-blue-600 active:scale-95 text-white font-black text-sm rounded-xl border-b-4 border-blue-700 transition touch-manipulation"
-              >
-                משחק חדש (אפס ⭐ וחזור לרמה 1)
-              </button>
-              {bestScore > 0 && (
-                <button
-                  type="button"
-                  onClick={() => handleResetGame(true)}
-                  className="w-full py-2 px-3 bg-rose-50 hover:bg-rose-100 active:scale-95 text-rose-700 border-2 border-rose-200 font-bold text-xs rounded-xl transition touch-manipulation"
-                >
-                  אפס גם את השיא 🏆
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => {
-                  playSound('tap', soundEnabled);
-                  setShowResetConfirm(false);
-                }}
-                className="w-full py-2 px-3 bg-gray-100 hover:bg-gray-200 active:scale-95 text-gray-700 font-bold text-sm rounded-xl transition touch-manipulation"
-              >
-                ביטול
-              </button>
-            </div>
-          </div>
-        )}
+      <div className="relative my-auto shrink-0 w-full max-w-md bg-white rounded-2xl sm:rounded-3xl shadow-2xl border-[3px] sm:border-4 border-amber-300 p-2 sm:p-4 flex flex-col gap-1.5 sm:gap-2 overflow-hidden">
         {/* שכבת כוכבי חגיגה בהצלחה */}
         {showConfetti && (
           <div className="pointer-events-none absolute inset-0 z-20 flex justify-around items-center overflow-hidden">
@@ -501,106 +484,39 @@ export default function App() {
           </div>
         )}
 
-        <h1 className="text-center text-base sm:text-lg font-black text-amber-700 leading-none">
-          קוראים חשבון
-        </h1>
-
-        {/* שורה עליונה: בחירת נושא, ניקוד וצליל */}
+        {/* שורה עליונה מצומצמת: רמה וכפתור הגדרות */}
         <div className="flex items-center justify-between gap-2">
-          <select
-            value={theme}
-            onChange={handleThemeChange}
-            aria-label="בחירת נושא"
-            className="bg-amber-50 border-2 border-amber-300 text-gray-800 font-bold text-sm sm:text-base rounded-xl px-2.5 py-1.5 cursor-pointer focus:outline-none focus:border-blue-400"
+          <button
+            type="button"
+            onClick={() => {
+              playSound('tap', soundEnabled);
+              setShowSettings(true);
+            }}
+            className="px-2.5 py-1 rounded-full bg-sky-50 hover:bg-sky-100 border border-sky-200 text-blue-800 text-xs font-black transition active:scale-95 touch-manipulation"
           >
-            {Object.entries(THEMES).map(([key, data]) => (
-              <option key={key} value={key}>
-                {data.label}
-              </option>
-            ))}
-          </select>
+            רמה {level}
+          </button>
 
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => {
-                playSound('tap', soundEnabled);
-                setShowNikud((v) => !v);
-              }}
-              className={`px-2.5 py-1.5 rounded-xl text-xs sm:text-sm font-bold border-2 transition active:scale-95 touch-manipulation ${
-                showNikud
-                  ? 'bg-blue-100 border-blue-300 text-blue-800'
-                  : 'bg-gray-100 border-gray-200 text-gray-500'
-              }`}
-            >
-              {showNikud ? 'נִיקּוּד' : 'בלי ניקוד'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setSoundEnabled((v) => !v)}
-              aria-label={soundEnabled ? 'השתק צלילים' : 'הפעל צלילים'}
-              className={`w-9 h-9 rounded-xl text-lg flex items-center justify-center border-2 transition active:scale-95 touch-manipulation ${
-                soundEnabled
-                  ? 'bg-emerald-50 border-emerald-200'
-                  : 'bg-gray-100 border-gray-200 opacity-60'
-              }`}
-            >
-              {soundEnabled ? '🔊' : '🔇'}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => {
-                playSound('tap', soundEnabled);
-                setShowResetConfirm(true);
-              }}
-              aria-label="משחק חדש"
-              title="משחק חדש"
-              className="w-9 h-9 rounded-xl text-lg font-black text-gray-600 bg-gray-50 hover:bg-gray-100 border-2 border-gray-200 flex items-center justify-center transition active:scale-95 touch-manipulation"
-            >
-              ↺
-            </button>
-          </div>
-        </div>
-
-        {/* שורת מדדים: שליטה ברמה, נקודות, רצף ושיא */}
-        <div className="flex items-center justify-between bg-sky-50/80 border border-sky-100 rounded-2xl px-2.5 py-1.5 text-sm font-bold">
-          {/* שליטה ידנית ברמה */}
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={() => handleLevelChange(-1)}
-              disabled={level <= 1}
-              aria-label="הורד רמה"
-              className="w-7 h-7 rounded-lg bg-white border border-sky-200 text-blue-700 font-black text-base flex items-center justify-center shadow-sm active:scale-90 disabled:opacity-35 touch-manipulation"
-            >
-              −
-            </button>
-            <span className="text-blue-800 min-w-[3.4rem] text-center">
-              רמה {level}
-            </span>
-            <button
-              type="button"
-              onClick={() => handleLevelChange(1)}
-              aria-label="העלה רמה"
-              className="w-7 h-7 rounded-lg bg-white border border-sky-200 text-blue-700 font-black text-base flex items-center justify-center shadow-sm active:scale-90 touch-manipulation"
-            >
-              +
-            </button>
-          </div>
-
-          <div className="flex items-center gap-3 text-xs sm:text-sm">
-            <span className="text-emerald-600">⭐ {score}</span>
-            {streak >= 2 && <span className="text-orange-500">🔥 {streak}</span>}
-            <span className="text-amber-600">🏆 {bestScore}</span>
-          </div>
+          <button
+            type="button"
+            onClick={() => {
+              playSound('tap', soundEnabled);
+              setShowSettings(true);
+            }}
+            aria-label="הגדרות"
+            className="h-8 px-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-800 text-xs font-bold flex items-center gap-1 transition active:scale-95 touch-manipulation"
+          >
+            <span aria-hidden="true">⚙️</span>
+            <span>הגדרות</span>
+          </button>
         </div>
 
         {/* אזור התרגיל (משמאל לימין) */}
         <div
           dir="ltr"
-          className="min-h-[4.75rem] sm:min-h-[6rem] bg-gradient-to-b from-white to-sky-50/60 rounded-2xl border-2 border-sky-100 px-2 py-2.5 flex flex-wrap items-center justify-center gap-1 sm:gap-2"
+          className={`bg-gradient-to-b from-white to-sky-50/60 rounded-2xl border-2 border-sky-100 px-1.5 sm:px-2 py-2 flex flex-wrap items-center justify-center ${
+            isLongEq ? 'gap-1 sm:gap-1.5' : 'gap-1.5 sm:gap-2'
+          }`}
         >
           {problem.equation.map((item, idx) => {
             const isInGroup =
@@ -622,31 +538,30 @@ export default function App() {
                     type="button"
                     onClick={() => handleSpeakItem(item.item, idx)}
                     aria-label="הקרא שם תמונה"
-                    className={`text-4xl sm:text-5xl leading-none p-1 rounded-xl transition-transform active:scale-95 touch-manipulation ${
-                      isSpeaking ? 'scale-125' : 'hover:scale-110'
-                    }`}
+                    className={`leading-none rounded-xl transition-transform active:scale-95 touch-manipulation ${
+                      isLongEq ? 'text-[2rem] sm:text-4xl p-0.5' : 'text-4xl sm:text-5xl p-1'
+                    } ${isSpeaking ? 'scale-125' : 'hover:scale-110'}`}
                   >
                     {item.item.emoji}
                   </button>
-                  <span
-                    className={`text-xs sm:text-sm font-black mt-0.5 px-1.5 rounded-md transition-opacity ${
-                      showValuesInEquation
-                        ? 'opacity-100 bg-amber-100 text-amber-900'
-                        : 'opacity-0'
-                    }`}
-                  >
-                    {item.item.value}
-                  </span>
+                  {showValuesInEquation && (
+                    <span className="text-xs font-black mt-0.5 px-1.5 rounded-md bg-amber-100 text-amber-900">
+                      {item.item.value}
+                    </span>
+                  )}
                 </div>
               );
             } else if (item.type === 'number') {
               nodeEl = (
                 <div className={`flex flex-col items-center transition-opacity ${dimClass}`}>
-                  <span className="min-w-[2.5rem] h-11 sm:h-12 px-2 rounded-xl bg-purple-100 border-2 border-purple-400 text-purple-800 text-2xl sm:text-3xl font-black flex items-center justify-center shadow-sm">
+                  <span
+                    className={`rounded-xl bg-purple-100 border-2 border-purple-400 text-purple-800 font-black flex items-center justify-center shadow-sm ${
+                      isLongEq
+                        ? 'min-w-[2.1rem] h-9 sm:h-11 px-1.5 text-xl sm:text-2xl'
+                        : 'min-w-[2.5rem] h-10 sm:h-12 px-2 text-2xl sm:text-3xl'
+                    }`}
+                  >
                     {item.value < 0 ? `(${item.value})` : item.value}
-                  </span>
-                  <span className="text-xs sm:text-sm font-black mt-0.5 px-1.5 opacity-0">
-                    {item.value}
                   </span>
                 </div>
               );
@@ -664,7 +579,11 @@ export default function App() {
                       type="button"
                       onClick={() => handleToggleGroup(idx)}
                       aria-label="קבץ בסוגריים"
-                      className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full text-2xl sm:text-3xl font-black flex items-center justify-center border-2 transition active:scale-90 touch-manipulation ${
+                      className={`rounded-full font-black flex items-center justify-center border-2 transition active:scale-90 touch-manipulation ${
+                        isLongEq
+                          ? 'w-7 h-7 sm:w-9 sm:h-9 text-lg sm:text-2xl'
+                          : 'w-8 h-8 sm:w-10 sm:h-10 text-xl sm:text-3xl'
+                      } ${
                         isActiveOp
                           ? 'bg-purple-500 border-purple-700 text-white shadow-md scale-110'
                           : 'bg-purple-50 border-purple-200 text-purple-700 hover:bg-purple-100'
@@ -673,11 +592,14 @@ export default function App() {
                       {item.op}
                     </button>
                   ) : (
-                    <span className="text-2xl sm:text-4xl font-black text-gray-500 px-1">
+                    <span
+                      className={`font-black text-gray-500 ${
+                        isLongEq ? 'text-xl sm:text-3xl px-0.5' : 'text-2xl sm:text-4xl px-1'
+                      }`}
+                    >
                       {item.op}
                     </span>
                   )}
-                  <span className="text-xs sm:text-sm mt-0.5 opacity-0">.</span>
                 </div>
               );
             }
@@ -685,13 +607,21 @@ export default function App() {
             return (
               <React.Fragment key={idx}>
                 {isGroupStart && (
-                  <span className="text-4xl sm:text-5xl font-black text-purple-600 leading-none pb-4">
+                  <span
+                    className={`font-black text-purple-600 leading-none ${
+                      isLongEq ? 'text-2xl sm:text-4xl' : 'text-3xl sm:text-5xl'
+                    }`}
+                  >
                     (
                   </span>
                 )}
                 {nodeEl}
                 {isGroupEnd && (
-                  <span className="text-4xl sm:text-5xl font-black text-purple-600 leading-none pb-4">
+                  <span
+                    className={`font-black text-purple-600 leading-none ${
+                      isLongEq ? 'text-2xl sm:text-4xl' : 'text-3xl sm:text-5xl'
+                    }`}
+                  >
                     )
                   </span>
                 )}
@@ -701,13 +631,23 @@ export default function App() {
 
           {/* סימן שווה ותיבת תשובה סופית */}
           <div
-            className={`flex items-center gap-1.5 pb-4 transition-opacity ${
+            className={`flex items-center gap-1 sm:gap-1.5 transition-opacity ${
               groupedOpIdx !== null ? 'opacity-30' : 'opacity-100'
             }`}
           >
-            <span className="text-2xl sm:text-4xl font-black text-gray-500">=</span>
+            <span
+              className={`font-black text-gray-500 ${
+                isLongEq ? 'text-xl sm:text-3xl' : 'text-2xl sm:text-4xl'
+              }`}
+            >
+              =
+            </span>
             <div
-              className={`min-w-[3rem] h-11 sm:h-12 px-2.5 rounded-xl border-2 text-2xl sm:text-3xl font-black flex items-center justify-center transition-colors ${
+              className={`rounded-xl border-2 font-black flex items-center justify-center transition-colors ${
+                isLongEq
+                  ? 'min-w-[2.4rem] h-9 sm:h-11 px-1.5 text-xl sm:text-2xl'
+                  : 'min-w-[2.75rem] h-10 sm:h-12 px-2 text-2xl sm:text-3xl'
+              } ${
                 status === 'correct'
                   ? 'bg-emerald-100 border-emerald-400 text-emerald-700'
                   : status === 'revealed'
@@ -723,8 +663,8 @@ export default function App() {
         </div>
 
         {/* המילון (ממוין לפי א-ב עברי) */}
-        <div className="bg-amber-50/90 rounded-2xl p-2.5 sm:p-3 border-2 border-amber-200/80">
-          <div className="flex flex-wrap justify-center gap-2">
+        <div className="bg-amber-50/90 rounded-2xl p-1.5 sm:p-2.5 border-2 border-amber-200/80">
+          <div className="flex flex-wrap justify-center gap-1.5 sm:gap-2">
             {problem.dictionary.map((item, idx) => {
               const highlightUsed = showValuesInEquation && item.isUsed;
               const dimUnused = showValuesInEquation && !item.isUsed;
@@ -732,7 +672,7 @@ export default function App() {
               return (
                 <div
                   key={idx}
-                  className={`px-3 py-1.5 rounded-xl border-2 text-base sm:text-lg font-bold flex items-center gap-1.5 shadow-sm transition-all ${
+                  className={`px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl border-2 text-sm sm:text-base font-bold flex items-center gap-1 shadow-sm transition-all ${
                     highlightUsed
                       ? 'bg-emerald-50 border-emerald-400 scale-105'
                       : dimUnused
@@ -754,15 +694,15 @@ export default function App() {
         </div>
 
         {/* שורת משוב, תצוגת תשובת סוגריים וכפתור ויתור */}
-        <div className="min-h-[2rem] flex flex-wrap items-center justify-center gap-2">
+        <div className="min-h-[1.75rem] flex flex-wrap items-center justify-center gap-2">
           {/* כשפותרים סוגריים, מוצגת כאן תיבת הקלט הסגולה */}
           {groupedOpIdx !== null && (
             <div
               dir="ltr"
               className="flex items-center gap-1.5 bg-purple-50 border-2 border-purple-300 rounded-xl px-2.5 py-0.5"
             >
-              <span className="text-purple-600 font-black text-base">( ) =</span>
-              <span className="min-w-[1.8rem] text-center text-xl font-black text-purple-900">
+              <span className="text-purple-600 font-black text-sm sm:text-base">( ) =</span>
+              <span className="min-w-[1.6rem] text-center text-lg sm:text-xl font-black text-purple-900">
                 {userInput || '?'}
               </span>
             </div>
@@ -789,7 +729,7 @@ export default function App() {
             <button
               type="button"
               onClick={handleReveal}
-              className="bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-800 border-2 border-amber-300 font-bold text-xs sm:text-sm px-3 py-1 rounded-full transition touch-manipulation"
+              className="bg-amber-100 hover:bg-amber-200 active:scale-95 text-amber-800 border-2 border-amber-300 font-bold text-xs sm:text-sm px-2.5 py-0.5 rounded-full transition touch-manipulation"
             >
               💡 תשובה
             </button>
@@ -803,7 +743,7 @@ export default function App() {
               type="button"
               disabled={!canSubmit}
               onClick={handleSubmit}
-              className="w-3/4 max-w-[17rem] h-11 sm:h-12 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 active:scale-95 text-white font-black text-lg sm:text-xl rounded-2xl border-b-4 border-emerald-700 shadow-md transition touch-manipulation disabled:opacity-40 flex items-center justify-center gap-2"
+              className="w-3/4 max-w-[17rem] h-10 sm:h-11 bg-emerald-500 hover:bg-emerald-600 active:bg-emerald-700 active:scale-95 text-white font-black text-base sm:text-xl rounded-xl sm:rounded-2xl border-b-[3px] sm:border-b-4 border-emerald-700 shadow-md transition touch-manipulation disabled:opacity-40 flex items-center justify-center gap-2"
             >
               <span aria-hidden="true">✓</span>
               <span>בדוק</span>
@@ -819,6 +759,30 @@ export default function App() {
           onToggleMinus={handleToggleMinus}
           onBackspace={handleBackspace}
           onContinueAfterReveal={handleContinueAfterReveal}
+        />
+
+        <SettingsModal
+          isOpen={showSettings}
+          onClose={() => {
+            playSound('tap', soundEnabled);
+            setShowSettings(false);
+          }}
+          theme={theme}
+          onThemeChange={handleThemeChange}
+          level={level}
+          onLevelChange={handleLevelChange}
+          score={score}
+          streak={streak}
+          bestScore={bestScore}
+          showNikud={showNikud}
+          onToggleNikud={() => {
+            playSound('tap', soundEnabled);
+            setShowNikud((v) => !v);
+          }}
+          soundEnabled={soundEnabled}
+          onToggleSound={() => setSoundEnabled((v) => !v)}
+          onResetGame={handleResetGame}
+          onTapSound={() => playSound('tap', soundEnabled)}
         />
 
         {ttsError && (

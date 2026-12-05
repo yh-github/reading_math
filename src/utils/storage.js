@@ -3,8 +3,22 @@ export const STORAGE_KEYS = {
   bestScore: 'mathReadGame_bestScore_v1',
   nikud: 'mathReadGame_nikud_v1',
   sound: 'mathReadGame_sound_v1',
+  theme: 'mathReadGame_theme_v1',
   session: 'mathReadGame_session_v1',
 };
+
+/**
+ * Safely reads a string value from localStorage.
+ */
+export function readStoredString(key, fallback) {
+  if (typeof window === 'undefined') return fallback;
+  try {
+    const raw = window.localStorage.getItem(key);
+    return raw !== null ? raw : fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 /**
  * Safely reads a non-negative integer from localStorage with a minimum bound.
