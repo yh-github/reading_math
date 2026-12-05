@@ -230,12 +230,21 @@ async function playBundledWordClip(slug, ctx) {
 
 /**
  * Pronounces a Hebrew word using bundled MP3 audio via Web Audio API,
- * falling back to SpeechSynthesis if the audio clip fails to load/play.
+ * falling back to SpeechSynthesis (preferring nikud when provided) if the audio clip fails to load/play.
  */
-export function speakHebrewWord(word, enabled, onStatus) {
+export function speakHebrewWord(wordOrItem, enabled, onStatus) {
   if (!enabled || typeof window === 'undefined') return;
 
-  const slug = WORD_AUDIO_SLUGS[word];
+  const lookupName =
+    typeof wordOrItem === 'object' && wordOrItem !== null
+      ? wordOrItem.name
+      : wordOrItem;
+  const speechText =
+    typeof wordOrItem === 'object' && wordOrItem !== null
+      ? wordOrItem.nikud || wordOrItem.name
+      : wordOrItem;
+
+  const slug = WORD_AUDIO_SLUGS[lookupName];
   const ctx = getAudioContext();
 
   if (slug && ctx) {
@@ -244,10 +253,10 @@ export function speakHebrewWord(word, enabled, onStatus) {
         onStatus?.({ ok: true });
       })
       .catch(() => {
-        speakWithSpeechSynthesis(word, onStatus);
+        speakWithSpeechSynthesis(speechText, onStatus);
       });
     return;
   }
 
-  speakWithSpeechSynthesis(word, onStatus);
+  speakWithSpeechSynthesis(speechText, onStatus);
 }

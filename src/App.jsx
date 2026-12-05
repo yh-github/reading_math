@@ -256,7 +256,7 @@ export default function App() {
 
   // לחיצה על אימוג'י בתרגיל להקראת שמו
   const handleSpeakItem = (item, idx) => {
-    speakHebrewWord(item.name, soundEnabled, (res) => {
+    speakHebrewWord(item, soundEnabled, (res) => {
       if (res?.ok) {
         setTtsError(null);
       } else if (res?.detail) {
